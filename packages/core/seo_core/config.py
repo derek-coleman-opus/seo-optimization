@@ -84,6 +84,9 @@ class Settings(BaseSettings):
     semrush_api_key: str | None = None
     semrush_database: str = "us"
 
+    # Ingestion: directory of recorded fixtures used when credentials are absent.
+    fixtures_dir: str = "fixtures"
+
     # Anthropic
     anthropic_api_key: str | None = None
     suggestion_model: str = "claude-opus-4-8"
