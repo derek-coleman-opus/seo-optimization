@@ -305,13 +305,19 @@ async def generate_for_open_flags(
         )
     ).scalars().all()
 
+    # Suggestions are reviewed per page, so generate at most one per page per run,
+    # driven by the page's highest-scoring flag (flags are ordered by score desc).
     contexts: list[PageContext] = []
+    seen_pages: set[int] = set()
     for flag in flags:
+        if flag.page_id in seen_pages:
+            continue
+        seen_pages.add(flag.page_id)
         active = await session.scalar(
             select(func.count())
             .select_from(Suggestion)
             .where(
-                Suggestion.flag_id == flag.id,
+                Suggestion.page_id == flag.page_id,
                 Suggestion.status.in_(
                     [
                         SuggestionStatus.PROPOSED.value,
