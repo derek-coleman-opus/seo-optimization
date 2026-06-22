@@ -48,6 +48,7 @@ def _days():
 
 
 def _page(url, page_type, *, updated_days, published_days=400, title=None) -> Page:
+    slug = url.rsplit("/", 1)[-1]
     return Page(
         canonical_url=f"https://opus.pro{url}",
         path=url,
@@ -58,6 +59,9 @@ def _page(url, page_type, *, updated_days, published_days=400, title=None) -> Pa
         word_count=900,
         published_at=datetime.now(UTC) - timedelta(days=published_days),
         last_updated_at=datetime.now(UTC) - timedelta(days=updated_days),
+        # Demo Webflow linkage so the "apply to Webflow" flow is exercisable.
+        webflow_collection_id="demo_collection",
+        webflow_item_id=f"demo_{slug}",
     )
 
 

@@ -73,6 +73,42 @@ def generate_suggestions(limit: int | None) -> None:
     _echo(_run(lambda s: jobs.generate_suggestions(s, limit=limit)))
 
 
+def _page_ids(value: str) -> list[int]:
+    return [int(x) for x in value.split(",") if x.strip()]
+
+
+@cli.command("optimize-estimate")
+@click.option("--page-ids", required=True, help="Comma-separated page ids.")
+def optimize_estimate(page_ids: str) -> None:
+    """Estimate the cost (DataForSEO + LLM) of optimizing the given pages."""
+    from seo_core.suggestions.generate import estimate_optimization
+
+    _echo(_run(lambda s: estimate_optimization(s, _page_ids(page_ids))))
+
+
+@cli.command("optimize")
+@click.option("--page-ids", required=True, help="Comma-separated page ids.")
+def optimize(page_ids: str) -> None:
+    """Research competitors + generate AEO suggestions for the given pages (on-demand)."""
+    from seo_core.suggestions.generate import optimize_pages
+
+    _echo(_run(lambda s: optimize_pages(s, _page_ids(page_ids))))
+
+
+@cli.command("apply-webflow")
+@click.option("--suggestion-id", type=int, required=True)
+@click.option("--user", default="cli@opus.pro")
+def apply_webflow(suggestion_id: int, user: str) -> None:
+    """Stage an approved suggestion to Webflow (does not publish)."""
+    from seo_core.publish.service import apply_to_webflow
+
+    async def work(s):
+        push = await apply_to_webflow(s, suggestion_id, user=user)
+        return {"push_id": push.id, "status": push.status, "fields": list(push.fields or {})}
+
+    _echo(_run(work))
+
+
 @cli.command("smoke-claude")
 def smoke_claude() -> None:
     """Live smoke test: a real Anthropic batch over a few seeded pages."""

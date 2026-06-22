@@ -12,7 +12,7 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from seo_core.db.models import Flag, MetricDaily, Page, ReviewEvent, Suggestion
+from seo_core.db.models import Flag, MetricDaily, Page, ReviewEvent, Suggestion, WebflowPush
 from seo_core.enums import (
     ACTIVE_FLAG_STATUSES,
     FlagStatus,
@@ -144,9 +144,16 @@ async def page_detail(session: AsyncSession, page_id: int) -> dict | None:
             .order_by(ReviewEvent.created_at.desc())
         )
     ).scalars().all()
+    webflow_pushes = (
+        await session.execute(
+            select(WebflowPush)
+            .where(WebflowPush.page_id == page_id)
+            .order_by(WebflowPush.created_at.desc())
+        )
+    ).scalars().all()
 
     return {"page": page, "metrics": series, "flags": flags, "suggestions": suggestions,
-            "events": events}
+            "events": events, "webflow_pushes": webflow_pushes}
 
 
 async def set_flag_status(

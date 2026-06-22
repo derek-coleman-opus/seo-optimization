@@ -87,11 +87,9 @@ def build_scheduler() -> AsyncIOScheduler:
         CronTrigger(day_of_week="mon", hour=6, minute=0),
         id="run_flagging",
     )
-    scheduler.add_job(
-        lambda: run_job("generate_suggestions", jobs.generate_suggestions),
-        CronTrigger(day_of_week="mon", hour=7, minute=0),
-        id="generate_suggestions",
-    )
+    # NOTE: the expensive optimization step (DataForSEO research + Claude AEO generation)
+    # is deliberately NOT scheduled. It runs only on-demand for pages the team selects,
+    # behind a cost estimate — so we never spend API budget across the whole site.
     return scheduler
 
 

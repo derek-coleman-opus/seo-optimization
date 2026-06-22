@@ -15,10 +15,26 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from seo_core.config import Settings, get_settings
-from seo_core.db.models import Flag, Page, QueryMetricDaily, ReviewEvent, Suggestion
+from seo_core.db.models import (
+    Flag,
+    Page,
+    QueryMetricDaily,
+    ResearchSnapshot,
+    ReviewEvent,
+    Suggestion,
+)
 from seo_core.enums import FlagStatus, ReviewAction, SuggestionStatus
+from seo_core.research.factory import build_serp_client
+from seo_core.research.ports import SerpResearchClient
+from seo_core.research.service import gather_research
 from seo_core.suggestions.prompt import SYSTEM_RUBRIC, PageContext, build_user_block
-from seo_core.suggestions.schema import OptimizationSuggestion, Recommendation
+from seo_core.suggestions.schema import (
+    DataPoint,
+    FaqItem,
+    ImageSuggestion,
+    OptimizationSuggestion,
+    Recommendation,
+)
 
 # Per-1M-token (input, output) list prices.
 PRICING = {
@@ -72,6 +88,8 @@ class MockSuggestionEngine:
         for ctx in contexts:
             primary = _primary_query(ctx)
             base_title = (ctx.title or "Page").split("|")[0].strip()[:48]
+            paa = ctx.research[0].get("people_also_ask", []) if ctx.research else []
+            gaps = ctx.research[0].get("common_headings", []) if ctx.research else []
             suggestion = OptimizationSuggestion(
                 suggested_title=f"{primary.title()} | {base_title}"[:60],
                 suggested_meta=(
@@ -90,17 +108,42 @@ class MockSuggestionEngine:
                         target_queries=[primary],
                     ),
                     Recommendation(
+                        type="content_gap",
+                        priority="medium",
+                        detail=(
+                            f"Cover gaps competitors rank for: {', '.join(gaps[:3])}."
+                            if gaps
+                            else f"Add a section answering the top questions about {primary}."
+                        ),
+                        target_queries=[primary],
+                    ),
+                    Recommendation(
                         type="freshness",
                         priority="medium",
                         detail="Update year references, stats, and product details to 2026.",
                     ),
-                    Recommendation(
-                        type="content_gap",
-                        priority="medium",
-                        detail=f"Add a section answering the top questions about {primary}.",
-                        target_queries=[primary],
-                    ),
                 ],
+                key_takeaways=[
+                    f"{primary.capitalize()} matters because it drives qualified search traffic.",
+                    "This page was refreshed in 2026 with current guidance.",
+                    "See the FAQ below for quick answers.",
+                ],
+                faqs=[
+                    FaqItem(question=q, answer=f"Short answer about {primary}.")
+                    for q in paa[:3]
+                ],
+                image_suggestions=[
+                    ImageSuggestion(
+                        placement="near the top, after the intro",
+                        alt_text=f"Diagram explaining {primary}",
+                        caption=f"How {primary} works.",
+                        rationale="Competitors use a visual here; improves engagement and AEO.",
+                    )
+                ],
+                data_points=[
+                    DataPoint(claim=f"Add a recent statistic about {primary}.", source_url="")
+                ],
+                schema_markup=["Article", "FAQPage"],
             )
             out[ctx.custom_id()] = GenerationResult(suggestion=suggestion, model=self.model)
         return out
@@ -209,20 +252,26 @@ async def _top_queries(session: AsyncSession, page_id: int, as_of_days: int = 28
     ]
 
 
-def _build_context(page: Page, flag: Flag, top_queries: list[dict]) -> PageContext:
+def _build_context(
+    page: Page,
+    flag: Flag | None,
+    top_queries: list[dict],
+    research: list[dict] | None = None,
+) -> PageContext:
     return PageContext(
         page_id=page.id,
         url=page.canonical_url,
-        flag_id=flag.id,
-        flag_type=flag.flag_type,
+        flag_id=flag.id if flag else None,
+        flag_type=flag.flag_type if flag else "manual",
         title=page.title,
         meta_description=page.meta_description,
         h1=page.h1,
         word_count=page.word_count,
         published_at=page.published_at.date() if page.published_at else None,
         last_updated_at=page.last_updated_at.date() if page.last_updated_at else None,
-        evidence=flag.evidence or {},
+        evidence=flag.evidence if flag and flag.evidence else {},
         top_queries=top_queries,
+        research=research or [],
     )
 
 
@@ -259,6 +308,14 @@ async def _persist(session: AsyncSession, ctx: PageContext, res: GenerationResul
         summary=s.summary,
         recommendations=[r.model_dump() for r in s.recommendations],
         internal_link_targets=[link.model_dump() for link in s.internal_link_targets],
+        aeo={
+            "key_takeaways": s.key_takeaways,
+            "faqs": [f.model_dump() for f in s.faqs],
+            "image_suggestions": [i.model_dump() for i in s.image_suggestions],
+            "data_points": [d.model_dump() for d in s.data_points],
+            "schema_markup": s.schema_markup,
+        },
+        research=ctx.research or None,
         model=res.model,
         input_tokens=res.input_tokens,
         output_tokens=res.output_tokens,
@@ -354,4 +411,132 @@ async def generate_for_open_flags(
         "generated": len(results),
         "model": engine.model,
         "cost_usd": round(sum(r.cost_usd for r in results.values()), 4),
+    }
+
+
+# --- On-demand, cost-aware optimization (research-grounded, selected pages) ---
+
+
+def _keywords_for(page: Page, flag: Flag | None, top_queries: list[dict]) -> list[str]:
+    """Target keywords for research: slipping queries first, then top queries by impressions."""
+    candidates: list[str] = []
+    if flag and flag.evidence:
+        for q in flag.evidence.get("queries", []):
+            if q.get("query"):
+                candidates.append(q["query"])
+    candidates += [q["query"] for q in top_queries if q.get("query")]
+
+    seen: set[str] = set()
+    out: list[str] = []
+    for k in candidates:
+        kk = k.strip()
+        if kk and kk.lower() not in seen:
+            seen.add(kk.lower())
+            out.append(kk)
+    if not out and page.title:
+        out = [page.title]
+    return out
+
+
+async def _top_active_flag(session: AsyncSession, page_id: int) -> Flag | None:
+    return await session.scalar(
+        select(Flag)
+        .where(
+            Flag.page_id == page_id,
+            Flag.status.in_([FlagStatus.OPEN.value, FlagStatus.IN_REVIEW.value]),
+        )
+        .order_by(Flag.score.desc())
+        .limit(1)
+    )
+
+
+async def optimize_pages(
+    session: AsyncSession,
+    page_ids: list[int],
+    settings: Settings | None = None,
+    *,
+    engine: SuggestionEngine | None = None,
+    serp_client: SerpResearchClient | None = None,
+) -> dict:
+    """Run competitor research + AEO suggestion generation for the SELECTED pages only.
+
+    This is the expensive, on-demand path (DataForSEO + Claude). Detection/flagging runs
+    automatically; optimization never runs site-wide on its own.
+    """
+    settings = settings or get_settings()
+    engine = engine or build_engine(settings)
+    serp_client = serp_client or build_serp_client(settings)
+
+    contexts: list[PageContext] = []
+    for page_id in page_ids:
+        page = await session.get(Page, page_id)
+        if page is None:
+            continue
+        flag = await _top_active_flag(session, page_id)
+        top_q = await _top_queries(session, page_id)
+        keywords = _keywords_for(page, flag, top_q)
+        research = await gather_research(session, page_id, keywords, settings, serp_client)
+        contexts.append(_build_context(page, flag, top_q, research))
+
+    if not contexts:
+        return {"optimized": 0, "model": engine.model, "cost_usd": 0.0}
+
+    results = await engine.generate(contexts)
+    for ctx in contexts:
+        res = results.get(ctx.custom_id())
+        if res is not None:
+            await _persist(session, ctx, res)
+
+    return {
+        "optimized": len(results),
+        "model": engine.model,
+        "research_source": serp_client.name,
+        "cost_usd": round(sum(r.cost_usd for r in results.values()), 4),
+    }
+
+
+async def estimate_optimization(
+    session: AsyncSession, page_ids: list[int], settings: Settings | None = None
+) -> dict:
+    """Pre-run cost estimate for the cost gate: SERP calls (minus fresh cache) + LLM."""
+    settings = settings or get_settings()
+    cutoff = datetime.now(UTC) - timedelta(days=settings.research_cache_days)
+    live_serp = bool(settings.dataforseo_login and settings.dataforseo_password)
+
+    pages = 0
+    serp_calls = 0
+    for page_id in page_ids:
+        page = await session.get(Page, page_id)
+        if page is None:
+            continue
+        pages += 1
+        flag = await _top_active_flag(session, page_id)
+        top_q = await _top_queries(session, page_id)
+        keywords = _keywords_for(page, flag, top_q)[: settings.optimize_max_queries_per_page]
+        for kw in keywords:
+            snap = await session.scalar(
+                select(ResearchSnapshot).where(
+                    ResearchSnapshot.page_id == page_id, ResearchSnapshot.keyword == kw
+                )
+            )
+            if not (snap is not None and snap.fetched_at >= cutoff):
+                serp_calls += 1
+
+    serp_cost = round(serp_calls * settings.dataforseo_cost_per_serp, 4) if live_serp else 0.0
+    per_page_llm = estimate_cost(
+        settings.suggestion_model,
+        settings.optimize_est_input_tokens,
+        settings.optimize_est_output_tokens,
+        0,
+        batch=True,
+    )
+    llm_cost = round(per_page_llm * pages, 4)
+    return {
+        "pages": pages,
+        "serp_calls": serp_calls,
+        "est_serp_cost_usd": serp_cost,
+        "est_llm_cost_usd": llm_cost,
+        "est_total_usd": round(serp_cost + llm_cost, 4),
+        "model": settings.suggestion_model,
+        "research_source": "dataforseo" if live_serp else "fixture-serp",
     }

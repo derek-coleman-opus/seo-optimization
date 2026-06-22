@@ -48,6 +48,8 @@ class SuggestionOut(BaseModel):
     summary: str | None
     recommendations: list[Any] | None
     internal_link_targets: list[Any] | None
+    aeo: dict | None = None
+    research: list[Any] | None = None
     edited_title: str | None
     edited_meta: str | None
     edited_payload: dict | None
@@ -83,12 +85,30 @@ class PageOut(BaseModel):
     last_updated_at: datetime | None
 
 
+class WebflowPushOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    suggestion_id: int
+    page_id: int
+    status: str
+    published: bool
+    fields: dict | None
+    response: dict | None
+    pushed_by: str
+    created_at: datetime
+
+
 class PageDetailOut(BaseModel):
     page: PageOut
     metrics: dict[str, list[dict]]
     flags: list[FlagOut]
     suggestions: list[SuggestionOut]
     events: list[EventOut]
+    webflow_pushes: list[WebflowPushOut] = []
+
+
+class OptimizeBody(BaseModel):
+    page_ids: list[int]
 
 
 class DismissBody(BaseModel):

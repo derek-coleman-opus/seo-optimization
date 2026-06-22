@@ -237,6 +237,10 @@ class Suggestion(Base):
     summary: Mapped[str | None] = mapped_column(Text)
     recommendations: Mapped[list | None] = mapped_column(JSONB)
     internal_link_targets: Mapped[list | None] = mapped_column(JSONB)
+    # AEO blocks: key_takeaways, faqs, image_suggestions, data_points, schema_markup.
+    aeo: Mapped[dict | None] = mapped_column(JSONB)
+    # Competitor/SERP research the suggestion was grounded in (for transparency).
+    research: Mapped[dict | None] = mapped_column(JSONB)
 
     # Human edits (never overwrite the AI original)
     edited_title: Mapped[str | None] = mapped_column(Text)
@@ -308,3 +312,39 @@ class JobRun(Base):
         Index("ix_jobruns_name_time", "job_name", "started_at"),
         CheckConstraint("status IN ('running','success','failed')", name="ck_jobrun_status"),
     )
+
+
+class ResearchSnapshot(Base):
+    """Cached SERP/competitor research per (page, keyword) — reused within a TTL so the
+    expensive optimization step doesn't re-call DataForSEO needlessly."""
+
+    __tablename__ = "research_snapshots"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    page_id: Mapped[int] = mapped_column(ForeignKey("pages.id", ondelete="CASCADE"), nullable=False)
+    keyword: Mapped[str] = mapped_column(Text, nullable=False)
+    source: Mapped[str] = mapped_column(String(32), nullable=False, default="dataforseo")
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    fetched_at: Mapped[datetime] = _now()
+
+    __table_args__ = (UniqueConstraint("page_id", "keyword", name="uq_research_page_keyword"),)
+
+
+class WebflowPush(Base):
+    """Record of a write-back to Webflow (staged, not published)."""
+
+    __tablename__ = "webflow_pushes"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    suggestion_id: Mapped[int] = mapped_column(
+        ForeignKey("suggestions.id", ondelete="CASCADE"), nullable=False
+    )
+    page_id: Mapped[int] = mapped_column(ForeignKey("pages.id", ondelete="CASCADE"), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)  # staged | failed
+    published: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    fields: Mapped[dict | None] = mapped_column(JSONB)  # what we wrote
+    response: Mapped[dict | None] = mapped_column(JSONB)  # Webflow response / error
+    pushed_by: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = _now()
+
+    __table_args__ = (Index("ix_webflow_push_page", "page_id"),)

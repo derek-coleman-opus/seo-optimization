@@ -28,6 +28,7 @@ class PageContext:
     evidence: dict = field(default_factory=dict)
     top_queries: list[dict] = field(default_factory=list)  # {query, clicks, impressions, position}
     body_excerpt: str = ""
+    research: list[dict] = field(default_factory=list)  # competitor research payloads per keyword
 
     def custom_id(self) -> str:
         return f"sugg-{self.flag_id}-{self.page_id}"
@@ -55,7 +56,22 @@ updating (stats, year references, product changes).
 - Keyword: note primary and secondary target queries the page should reinforce.
 
 Prioritize recommendations (high/medium/low) by expected impact on recovering lost traffic. \
-Return between 3 and 8 recommendations. Be concise and editor-ready."""
+Return between 3 and 8 recommendations. Be concise and editor-ready.
+
+ANSWER ENGINE OPTIMIZATION (AEO) — also produce, grounded in the competitor research provided:
+- key_takeaways: 3-6 scannable, standalone takeaways for the top of the page (great for AI \
+overviews and featured snippets).
+- faqs: question/answer pairs drawn from the 'People Also Ask' and related intents; answers must \
+be concise and directly answerable.
+- image_suggestions: where visuals belong, with descriptive alt text and a caption (suggest only \
+— do not invent image URLs).
+- data_points: specific stats/facts (with a number) and a citable source_url where possible, to \
+add credibility and quotability.
+- schema_markup: structured-data types to add (e.g. FAQPage, Article, HowTo) that fit the content.
+
+Use the competitor research to find content gaps (headings/topics the top pages cover that this \
+page lacks) and to right-size depth against the competitors' average word count. Do not copy \
+competitors; cover the intent better."""
 
 
 def build_user_block(ctx: PageContext) -> str:
@@ -79,6 +95,19 @@ def build_user_block(ctx: PageContext) -> str:
                 f"- {q.get('query')} | {q.get('clicks')} | {q.get('impressions')} | "
                 f"{q.get('position')}"
             )
+    for research in ctx.research:
+        lines.append("")
+        lines.append(f"COMPETITOR RESEARCH — top results for \"{research.get('keyword')}\":")
+        for r in research.get("results", [])[:10]:
+            lines.append(f"  #{r.get('rank')} {r.get('title')} — {r.get('url')}")
+        if research.get("common_headings"):
+            lines.append(f"  Common competitor headings: {research['common_headings']}")
+        if research.get("people_also_ask"):
+            lines.append(f"  People Also Ask: {research['people_also_ask']}")
+        if research.get("related_searches"):
+            lines.append(f"  Related searches: {research['related_searches']}")
+        if research.get("avg_word_count"):
+            lines.append(f"  Competitor avg word count: {research['avg_word_count']}")
     if ctx.body_excerpt:
         lines += ["", "CURRENT CONTENT EXCERPT:", ctx.body_excerpt]
     lines += ["", "Produce the optimization suggestion now."]

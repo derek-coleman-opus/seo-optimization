@@ -7,10 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from seo_core import review
 from seo_core.enums import FlagStatus, SuggestionStatus
+from seo_core.publish.service import ApplyError, apply_to_webflow
 from seo_core.suggestions.generate import generate_for_open_flags
 
 from ..deps import current_user, get_session
-from ..schemas import EditBody, SuggestionOut
+from ..schemas import EditBody, SuggestionOut, WebflowPushOut
 
 router = APIRouter(prefix="/suggestions", tags=["suggestions"])
 
@@ -65,6 +66,19 @@ async def dismiss(
     if sugg is None:
         raise HTTPException(404, "Suggestion not found")
     return sugg
+
+
+@router.post("/{suggestion_id}/apply", response_model=WebflowPushOut)
+async def apply(
+    suggestion_id: int,
+    session: AsyncSession = Depends(get_session),
+    user: str = Depends(current_user),
+):
+    """Stage the approved suggestion to Webflow (does not publish)."""
+    try:
+        return await apply_to_webflow(session, suggestion_id, user=user)
+    except ApplyError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 router_pages = APIRouter(prefix="/pages", tags=["suggestions"])

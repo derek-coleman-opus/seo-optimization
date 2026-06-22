@@ -9,7 +9,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from seo_core.config import get_settings
 
 from . import auth
-from .routers import admin, flags, queue, suggestions
+from .routers import admin, flags, optimize, queue, suggestions
 
 
 def create_app() -> FastAPI:
@@ -35,6 +35,7 @@ def create_app() -> FastAPI:
     app.include_router(flags.router)
     app.include_router(suggestions.router)
     app.include_router(suggestions.router_pages)
+    app.include_router(optimize.router)
     app.include_router(admin.router)
 
     @app.get("/healthz", tags=["health"])
