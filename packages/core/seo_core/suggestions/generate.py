@@ -289,20 +289,25 @@ async def generate_for_open_flags(
     *,
     limit: int | None = None,
     engine: SuggestionEngine | None = None,
+    page_id: int | None = None,
+    force: bool = False,
 ) -> dict:
-    """Generate suggestions for open flags above the score cutoff lacking an active one."""
+    """Generate suggestions for open flags above the score cutoff lacking an active one.
+
+    ``page_id`` restricts to one page and ``force`` regenerates even if an active
+    suggestion exists (used by the dashboard's per-page regenerate action).
+    """
     settings = settings or get_settings()
     engine = engine or build_engine(settings)
 
+    conditions = [
+        Flag.status == FlagStatus.OPEN.value,
+        Flag.score >= settings.suggestion_score_cutoff,
+    ]
+    if page_id is not None:
+        conditions.append(Flag.page_id == page_id)
     flags = (
-        await session.execute(
-            select(Flag)
-            .where(
-                Flag.status == FlagStatus.OPEN.value,
-                Flag.score >= settings.suggestion_score_cutoff,
-            )
-            .order_by(Flag.score.desc())
-        )
+        await session.execute(select(Flag).where(*conditions).order_by(Flag.score.desc()))
     ).scalars().all()
 
     # Suggestions are reviewed per page, so generate at most one per page per run,
@@ -327,7 +332,7 @@ async def generate_for_open_flags(
                 ),
             )
         )
-        if active:
+        if active and not force:
             continue
         page = await session.get(Page, flag.page_id)
         if page is None:
