@@ -48,6 +48,36 @@ export interface Recommendation {
   target_queries?: string[];
 }
 
+export interface Faq {
+  question: string;
+  answer: string;
+}
+export interface ImageSuggestion {
+  placement: string;
+  alt_text: string;
+  caption?: string;
+  rationale?: string;
+}
+export interface DataPoint {
+  claim: string;
+  source_url?: string;
+}
+export interface AeoBlocks {
+  key_takeaways: string[];
+  faqs: Faq[];
+  image_suggestions: ImageSuggestion[];
+  data_points: DataPoint[];
+  schema_markup: string[];
+}
+export interface ResearchPayload {
+  keyword: string;
+  results: { rank: number; url: string; title: string }[];
+  people_also_ask: string[];
+  related_searches: string[];
+  common_headings: string[];
+  avg_word_count: number;
+}
+
 export interface Suggestion {
   id: number;
   flag_id: number | null;
@@ -58,12 +88,36 @@ export interface Suggestion {
   summary: string | null;
   recommendations: Recommendation[] | null;
   internal_link_targets: unknown[] | null;
+  aeo: AeoBlocks | null;
+  research: ResearchPayload[] | null;
   edited_title: string | null;
   edited_meta: string | null;
   edited_payload: Record<string, unknown> | null;
   model: string | null;
   cost_usd: number | null;
   generated_at: string | null;
+}
+
+export interface WebflowPush {
+  id: number;
+  suggestion_id: number;
+  page_id: number;
+  status: string;
+  published: boolean;
+  fields: Record<string, unknown> | null;
+  response: Record<string, unknown> | null;
+  pushed_by: string;
+  created_at: string;
+}
+
+export interface OptimizeEstimate {
+  pages: number;
+  serp_calls: number;
+  est_serp_cost_usd: number;
+  est_llm_cost_usd: number;
+  est_total_usd: number;
+  model: string;
+  research_source: string;
 }
 
 export interface ReviewEvent {
@@ -102,6 +156,7 @@ export interface PageDetail {
   flags: Flag[];
   suggestions: Suggestion[];
   events: ReviewEvent[];
+  webflow_pushes: WebflowPush[];
 }
 
 export interface QueueFilters {
@@ -188,4 +243,30 @@ export function useRegenerate(pageId: number) {
   return usePageMutation<void>(pageId, () =>
     api(`/pages/${pageId}/regenerate`, { method: "POST" }),
   );
+}
+
+export function useApplyWebflow(pageId: number) {
+  return usePageMutation(pageId, (vars: { id: number }) =>
+    api<WebflowPush>(`/suggestions/${vars.id}/apply`, { method: "POST" }),
+  );
+}
+
+// Optimization (estimate is a plain call; run invalidates the queue + page).
+export function estimateOptimize(pageIds: number[]): Promise<OptimizeEstimate> {
+  return api<OptimizeEstimate>("/optimize/estimate", {
+    method: "POST",
+    body: JSON.stringify({ page_ids: pageIds }),
+  });
+}
+
+export function useOptimizeRun() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (pageIds: number[]) =>
+      api("/optimize/run", { method: "POST", body: JSON.stringify({ page_ids: pageIds }) }),
+    onSuccess: (_data, pageIds) => {
+      qc.invalidateQueries({ queryKey: ["flags"] });
+      pageIds.forEach((id) => qc.invalidateQueries({ queryKey: ["page", id] }));
+    },
+  });
 }

@@ -106,3 +106,15 @@ dl.meta dt { color: var(--muted); }
 
 .timeline { list-style: none; padding: 0; font-size: 13px; }
 .timeline li { padding: 5px 0; border-bottom: 1px solid var(--border); }
+
+/* Optimize toolbar */
+.optbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; font-size: 14px; }
+.optbar .estimate { color: #1e3a8a; font-weight: 600; }
+
+/* AEO blocks */
+.aeo { margin-top: 12px; border-top: 1px dashed var(--border); padding-top: 8px; }
+.aeo > div { margin-bottom: 8px; }
+.research { margin-top: 12px; }
+.research summary { cursor: pointer; font-weight: 600; font-size: 13px; color: var(--blue); }
+.research-kw { margin: 8px 0; padding-left: 8px; border-left: 2px solid var(--border); }
+.research-kw h4 { margin: 6px 0; }

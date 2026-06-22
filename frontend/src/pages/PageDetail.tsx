@@ -1,14 +1,20 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
+  useApplyWebflow,
   useApproveSuggestion,
   useDismissFlag,
   useDismissSuggestion,
   useEditSuggestion,
+  useOptimizeRun,
   usePage,
-  useRegenerate,
   useReviewFlag,
+  type AeoBlocks,
+  type Flag,
+  type Page,
+  type ResearchPayload,
   type Suggestion,
+  type WebflowPush,
 } from "../api";
 import { Evidence, FlagBadge, SeverityPill, Sparkline, StatusPill } from "../components";
 
@@ -16,13 +22,13 @@ export default function PageDetail() {
   const { id } = useParams();
   const pageId = Number(id);
   const { data, isLoading, error } = usePage(pageId);
-  const regenerate = useRegenerate(pageId);
+  const optimize = useOptimizeRun();
 
   if (isLoading) return <p>Loading…</p>;
   if (error) return <p className="error">Failed to load: {String(error)}</p>;
   if (!data) return null;
 
-  const { page, metrics, flags, suggestions, events } = data;
+  const { page, metrics, flags, suggestions, events, webflow_pushes } = data;
   const activeSuggestion = suggestions.find(
     (s) => s.status === "proposed" || s.status === "edited" || s.status === "approved",
   );
@@ -73,24 +79,22 @@ export default function PageDetail() {
 
       <section>
         <div className="section-head">
-          <h2>AI suggestion</h2>
-          <button
-            className="btn"
-            disabled={regenerate.isPending}
-            onClick={() => regenerate.mutate()}
-          >
-            {regenerate.isPending ? "Generating…" : "Regenerate"}
+          <h2>AI optimization</h2>
+          <button className="btn" disabled={optimize.isPending} onClick={() => optimize.mutate([pageId])}>
+            {optimize.isPending ? "Researching…" : activeSuggestion ? "Re-optimize" : "Optimize now"}
           </button>
         </div>
         {activeSuggestion ? (
-          <SuggestionCard pageId={pageId} suggestion={activeSuggestion} page={page} />
+          <SuggestionCard
+            pageId={pageId}
+            suggestion={activeSuggestion}
+            page={page}
+            pushes={webflow_pushes}
+          />
         ) : (
           <p className="muted">
-            No active suggestion. Use “Regenerate”, or run the suggestions job.
+            No suggestion yet. “Optimize now” runs competitor research (top-10) + AEO generation.
           </p>
-        )}
-        {suggestions.length > 1 && (
-          <p className="muted small">{suggestions.length} versions on record.</p>
         )}
       </section>
 
@@ -111,7 +115,7 @@ export default function PageDetail() {
   );
 }
 
-function FlagRow({ pageId, flag }: { pageId: number; flag: import("../api").Flag }) {
+function FlagRow({ pageId, flag }: { pageId: number; flag: Flag }) {
   const dismiss = useDismissFlag(pageId);
   const review = useReviewFlag(pageId);
   const [open, setOpen] = useState(false);
@@ -147,14 +151,17 @@ function SuggestionCard({
   pageId,
   suggestion,
   page,
+  pushes,
 }: {
   pageId: number;
   suggestion: Suggestion;
-  page: import("../api").Page;
+  page: Page;
+  pushes: WebflowPush[];
 }) {
   const approve = useApproveSuggestion(pageId);
   const dismiss = useDismissSuggestion(pageId);
   const edit = useEditSuggestion(pageId);
+  const applyWebflow = useApplyWebflow(pageId);
   const [title, setTitle] = useState(suggestion.edited_title ?? suggestion.suggested_title ?? "");
   const [meta, setMeta] = useState(suggestion.edited_meta ?? suggestion.suggested_meta ?? "");
 
@@ -188,14 +195,19 @@ function SuggestionCard({
       <ul className="recs">
         {(suggestion.recommendations ?? []).map((r, i) => (
           <li key={i}>
-            <span className={`pill pill-${r.priority}`}>{r.priority}</span>{" "}
-            <b>{r.type}</b>: {r.detail}
+            <span className={`pill pill-${r.priority}`}>{r.priority}</span> <b>{r.type}</b>:{" "}
+            {r.detail}
             {r.target_queries && r.target_queries.length > 0 && (
               <span className="muted small"> → {r.target_queries.join(", ")}</span>
             )}
           </li>
         ))}
       </ul>
+
+      {suggestion.aeo && <AeoBlocksView aeo={suggestion.aeo} />}
+      {suggestion.research && suggestion.research.length > 0 && (
+        <ResearchView research={suggestion.research} />
+      )}
 
       <div className="actions">
         <button className="btn" onClick={() => edit.mutate({ id: suggestion.id, title, meta })}>
@@ -207,8 +219,127 @@ function SuggestionCard({
         <button className="btn danger" onClick={() => dismiss.mutate({ id: suggestion.id })}>
           Dismiss
         </button>
+        <span className="spacer" />
+        <button
+          className="btn"
+          disabled={suggestion.status !== "approved" || applyWebflow.isPending}
+          title={suggestion.status !== "approved" ? "Approve first" : "Stage to Webflow"}
+          onClick={() => applyWebflow.mutate({ id: suggestion.id })}
+        >
+          {applyWebflow.isPending ? "Staging…" : "Push to Webflow (staged)"}
+        </button>
       </div>
+
+      {pushes.length > 0 && (
+        <p className="muted small">
+          Webflow:{" "}
+          {pushes.map((p) => (
+            <span key={p.id}>
+              <StatusPill status={p.status === "staged" ? "approved" : "dismissed"} /> {p.status} by{" "}
+              {p.pushed_by} ({fmt(p.created_at)}){" "}
+            </span>
+          ))}
+          — staged, not published.
+        </p>
+      )}
     </div>
+  );
+}
+
+function AeoBlocksView({ aeo }: { aeo: AeoBlocks }) {
+  return (
+    <div className="aeo">
+      {aeo.key_takeaways.length > 0 && (
+        <div>
+          <h4>Key takeaways</h4>
+          <ul className="recs">
+            {aeo.key_takeaways.map((t, i) => (
+              <li key={i}>{t}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {aeo.faqs.length > 0 && (
+        <div>
+          <h4>FAQs</h4>
+          {aeo.faqs.map((f, i) => (
+            <p key={i}>
+              <b>{f.question}</b>
+              <br />
+              <span className="muted">{f.answer}</span>
+            </p>
+          ))}
+        </div>
+      )}
+      {aeo.image_suggestions.length > 0 && (
+        <div>
+          <h4>Image suggestions</h4>
+          <ul className="recs">
+            {aeo.image_suggestions.map((img, i) => (
+              <li key={i}>
+                <b>{img.placement}</b> — alt: <span className="muted">{img.alt_text}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {aeo.data_points.length > 0 && (
+        <div>
+          <h4>Quality data to add</h4>
+          <ul className="recs">
+            {aeo.data_points.map((d, i) => (
+              <li key={i}>
+                {d.claim}
+                {d.source_url ? (
+                  <a href={d.source_url} target="_blank" rel="noreferrer" className="small">
+                    {" "}
+                    source
+                  </a>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {aeo.schema_markup.length > 0 && (
+        <div>
+          <h4>Schema markup</h4>
+          {aeo.schema_markup.map((s) => (
+            <span key={s} className="pill pill-low">
+              {s}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ResearchView({ research }: { research: ResearchPayload[] }) {
+  return (
+    <details className="research">
+      <summary>Competitor research ({research.length} keyword{research.length > 1 ? "s" : ""})</summary>
+      {research.map((r, i) => (
+        <div key={i} className="research-kw">
+          <h4>“{r.keyword}” — top results</h4>
+          <ol className="small">
+            {r.results.slice(0, 5).map((res) => (
+              <li key={res.rank}>
+                <a href={res.url} target="_blank" rel="noreferrer">
+                  {res.title || res.url}
+                </a>
+              </li>
+            ))}
+          </ol>
+          {r.people_also_ask.length > 0 && (
+            <p className="small muted">People also ask: {r.people_also_ask.join(" · ")}</p>
+          )}
+          {r.common_headings.length > 0 && (
+            <p className="small muted">Common headings: {r.common_headings.slice(0, 6).join(" · ")}</p>
+          )}
+        </div>
+      ))}
+    </details>
   );
 }
 
