@@ -29,6 +29,7 @@ coverage.xml
 node_modules/
 frontend/dist/
 frontend/.vite/
+*.tsbuildinfo
 
 # Editors / OS
 .DS_Store

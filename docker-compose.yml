@@ -47,8 +47,10 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+    # The Vite dev-server proxy runs inside this container, so it targets the `api`
+    # service over the compose network (not the browser's localhost).
     environment:
-      VITE_API_BASE: http://localhost:8000
+      VITE_API_BASE: http://api:8000
     depends_on:
       - api
     ports:
