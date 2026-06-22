@@ -31,6 +31,8 @@ class PageInput:
     last_updated_at: date | None = None
     # reference_date of the most recent *resolved* cadence flag (drives re-flag cooldown).
     last_reviewed_reference: date | None = None
+    # when that most recent cadence flag was resolved (drives the cooldown timer).
+    last_cadence_resolved_on: date | None = None
     gsc_clicks: dict[date, float] = field(default_factory=dict)
     ga4_sessions: dict[date, float] = field(default_factory=dict)
     semrush_position: dict[date, float] = field(default_factory=dict)

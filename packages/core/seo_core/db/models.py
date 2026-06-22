@@ -147,7 +147,10 @@ class MetricDaily(Base):
 
     ingested_at: Mapped[datetime] = _now()
 
-    __table_args__ = (Index("ix_metric_date", "metric_date"),)
+    __table_args__ = (
+        Index("ix_metric_date", "metric_date"),
+        {"postgresql_partition_by": "RANGE (metric_date)"},
+    )
 
 
 class QueryMetricDaily(Base):
@@ -167,7 +170,10 @@ class QueryMetricDaily(Base):
     avg_position: Mapped[float | None] = mapped_column(Float)
     ingested_at: Mapped[datetime] = _now()
 
-    __table_args__ = (Index("ix_query_metric_date", "metric_date"),)
+    __table_args__ = (
+        Index("ix_query_metric_date", "metric_date"),
+        {"postgresql_partition_by": "RANGE (metric_date)"},
+    )
 
 
 class Flag(Base):
