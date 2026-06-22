@@ -9,8 +9,10 @@ packages/core/seo_core      framework-free domain library (no FastAPI/DB/network
   db/{models,base,schema}   ORM (schema source of truth) + async engine + partition helpers
   ingestion/                records, client Protocols, adapters (real + fixture), idempotent upserts
   flagging/                 windows → rules → scoring → reconcile (+ loader, service)
-  suggestions/              schema, cached rubric prompt, Batch/mock engines, generation
-  content/fetch.py          live page parsing for suggestion context
+  research/                 DataForSEO SERP adapter, competitor analysis, cached snapshots
+  suggestions/              AEO schema, cached rubric prompt, Batch/mock engines, optimize flow
+  publish/                  Webflow staging write-back (build field data, apply service)
+  content/fetch.py          live page parsing (title/meta/headings) for context + competitors
   review.py                 review-queue read/write + audit transitions
   pipeline.py               orchestration used by worker and API
 
@@ -52,12 +54,28 @@ Reconciliation updates active flags in place (never resetting human status), ope
 auto-resolves recovered ones, and re-opens expired snoozes — so repeated runs are no-ops on
 unchanged data.
 
-## Suggestions
+## Optimization (on-demand, research-grounded)
 
-Open flags above the score cutoff (one per page, top flag) are sent to Claude via the **Batch
-API** with a **cached** SEO rubric system prompt and a **structured-output** schema. Results map
-back by `custom_id`; rows record model/token/cost provenance, version, and supersede prior
-versions. A `MockSuggestionEngine` runs offline and in tests.
+Flagging is automatic and cheap. The expensive optimization step runs **only on pages the team
+selects** (`optimize_pages`), never site-wide, and `estimate_optimization` returns a pre-run cost
+(SERP calls minus fresh cache + LLM) for a cost gate.
+
+For each selected page: target keywords (slipping queries + top queries) → **DataForSEO** SERP
+research (top-10 organic + People-Also-Ask + related; competitor pages parsed for headings/word
+count), cached in `research_snapshots` and capped to `optimize_max_queries_per_page` → **Claude**
+(Batch API, cached SEO+AEO rubric, structured output) produces title/meta + recommendations plus
+the **AEO blocks**: key takeaways, FAQs, image suggestions (alt/placement — suggest only), quality
+data points (with sources), and schema markup. Results map back by `custom_id`; rows record
+model/token/cost provenance and the research used, version, and supersede prior versions. A
+`MockSuggestionEngine` + fixture SERP client run the whole flow offline and in tests.
+
+## Webflow write-back
+
+On approval, `publish/` stages the suggestion to Webflow: it GETs the CMS item, writes the
+mapped title/meta fields, and **appends** the rendered AEO section to the existing body
+(idempotently — never overwriting, never duplicating), then PATCHes the item **without
+publishing**. Each push is recorded in `webflow_pushes` with an `applied` audit event; a human
+publishes in Webflow.
 
 ## Review flow
 
