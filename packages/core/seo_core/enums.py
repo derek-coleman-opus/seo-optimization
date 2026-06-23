@@ -65,6 +65,7 @@ class ReviewAction(StrEnum):
     REGENERATED = "regenerated"
     SNOOZED = "snoozed"
     DISMISSED = "dismissed"
+    APPLIED = "applied"  # staged to Webflow
 
 
 #: Flag statuses that count as "active" — at most one active flag of a given type

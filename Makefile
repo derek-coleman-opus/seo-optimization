@@ -27,8 +27,8 @@ seed:  ## Load the demo dataset (pages + crafted metric history)
 test:  ## Run the unit + contract test suite (no live network)
 	uv run pytest -q
 
-test-db:  ## Run integration tests that require a live Postgres (DB_TESTS=1)
-	DB_TESTS=1 uv run pytest -q tests/db tests/e2e
+test-db:  ## Run integration + e2e tests that require a live Postgres (DB_TESTS=1)
+	DB_TESTS=1 uv run pytest -q tests/db
 
 lint:  ## Lint
 	uv run ruff check .

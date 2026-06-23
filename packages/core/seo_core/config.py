@@ -79,15 +79,36 @@ class Settings(BaseSettings):
     webflow_api_token: str | None = None
     webflow_site_id: str | None = None
     webflow_collection_routes: dict[str, str] = Field(default_factory=dict)
+    # CMS field slugs to write back into (per the site's collection schema).
+    webflow_field_map: dict[str, str] = Field(
+        default_factory=lambda: {"title": "name", "meta": "meta-description", "body": "post-body"}
+    )
 
     # Semrush
     semrush_api_key: str | None = None
     semrush_database: str = "us"
 
+    # DataForSEO (competitor / top-10 SERP research for the optimization step)
+    dataforseo_login: str | None = None
+    dataforseo_password: str | None = None
+    dataforseo_location_code: int = 2840  # United States
+    dataforseo_language_code: str = "en"
+    serp_top_n: int = 10
+    research_cache_days: int = 14  # reuse cached SERP research within this window (cost)
+    # Rough per-call cost estimates (USD) for the pre-run cost gate.
+    dataforseo_cost_per_serp: float = 0.002
+
+    # Ingestion: directory of recorded fixtures used when credentials are absent.
+    fixtures_dir: str = "fixtures"
+
     # Anthropic
     anthropic_api_key: str | None = None
     suggestion_model: str = "claude-opus-4-8"
     suggestion_score_cutoff: float = 55.0
+    # Cost control for the (expensive) optimization step.
+    optimize_max_queries_per_page: int = 3  # cap SERP calls per page
+    optimize_est_input_tokens: int = 6000  # for the pre-run LLM cost estimate
+    optimize_est_output_tokens: int = 1200
 
     # Auth
     google_oauth_client_id: str | None = None
@@ -101,6 +122,13 @@ class Settings(BaseSettings):
     @field_validator("webflow_collection_routes", mode="before")
     @classmethod
     def _parse_routes(cls, v: object) -> object:
+        if isinstance(v, str):
+            return json.loads(v) if v.strip() else {}
+        return v
+
+    @field_validator("webflow_field_map", mode="before")
+    @classmethod
+    def _parse_field_map(cls, v: object) -> object:
         if isinstance(v, str):
             return json.loads(v) if v.strip() else {}
         return v

@@ -11,15 +11,20 @@ the content/SEO team for review. It does **not** create net-new content.
    - **GA4** — sessions, engaged sessions, conversions (by page path)
    - **Webflow** — page/CMS inventory + publish / last-updated dates
    - **Semrush** — keyword rankings, position changes, estimated traffic
-2. **Flags** pages on two axes:
+2. **Flags** pages on two axes (automatic + cheap — no LLM/SERP spend):
    - **Refresh cadence** — published / last-updated ~30 / 60 / 90 / 180 days ago
    - **Decay** — losing organic traffic and/or losing search rankings over trailing windows
 3. **Scores** each flag with a composite priority that surfaces *"high historical value, now
    declining"* pages first.
-4. **Generates** optimization suggestions for flagged pages with Claude (title/meta rewrites,
-   content gaps, internal links, freshness) using the Batch API + prompt caching.
-5. **Presents** everything in a review dashboard where the team approves / edits / dismisses,
-   with full status + audit history.
+4. **Optimizes selected pages on demand** (the expensive step — never site-wide). For the pages
+   you pick, it researches the **top-10 competitors (DataForSEO)** — organic results,
+   People-Also-Ask, related searches, competitor headings/word-count — then has **Claude** produce
+   **SEO + AEO** suggestions: title/meta, content gaps, **key takeaways, FAQs, image suggestions
+   (alt/placement), quality data points with sources, and schema markup**. A **cost estimate** is
+   shown before anything is spent, and SERP research is cached to avoid repeat calls.
+5. **Reviews** in a dashboard — approve / edit / dismiss with full audit history.
+6. **Stages approved content to Webflow** — pushes the title, meta, and an appended AEO section to
+   the CMS item **without publishing** (a human publishes in Webflow).
 
 ## Architecture
 
@@ -55,12 +60,17 @@ cp .env.example .env        # fill in credentials (or leave blank to run against
 docker compose up -d postgres
 make migrate
 
-# 4. Load the demo dataset and run the pipeline
+# 4. Load the demo dataset and detect pages to optimize (cheap, automatic)
 make seed
 make run-flagging
-make gen-suggestions        # uses a mock Claude client unless ANTHROPIC_API_KEY is set
 
-# 5. Open the dashboard
+# 5. Optimize selected pages on demand (research + AEO). Offline uses fixtures + a mock
+#    Claude unless DATAFORSEO_* / ANTHROPIC_API_KEY are set.
+uv run python -m seo_worker.cli optimize-estimate --page-ids 1,2   # cost gate
+uv run python -m seo_worker.cli optimize --page-ids 1,2
+uv run python -m seo_worker.cli apply-webflow --suggestion-id 1    # stage to Webflow (no publish)
+
+# 6. Open the dashboard
 make up                     # full stack, dashboard at http://localhost:5173
 ```
 
@@ -74,13 +84,15 @@ make smoke-claude # one real Anthropic batch over a few seeded pages (needs ANTH
 
 ## Credentials needed for live data
 
-| Source   | What to provide                                                            |
-|----------|----------------------------------------------------------------------------|
-| GSC      | Service-account JSON with access to the property; `GSC_PROPERTY`           |
-| GA4      | Service-account JSON; `GA4_PROPERTY_ID`                                     |
-| Webflow  | API token; `WEBFLOW_SITE_ID`; per-collection URL route templates           |
-| Semrush  | API key (or use the MCP adapter for prototyping)                           |
-| Claude   | `ANTHROPIC_API_KEY`                                                        |
+| Source     | What to provide                                                          |
+|------------|--------------------------------------------------------------------------|
+| GSC        | Service-account JSON with access to the property; `GSC_PROPERTY`         |
+| GA4        | Service-account JSON; `GA4_PROPERTY_ID`                                   |
+| Webflow    | API token; `WEBFLOW_SITE_ID`; collection route templates + `WEBFLOW_FIELD_MAP` |
+| Semrush    | API key (or use the MCP adapter for prototyping)                         |
+| DataForSEO | `DATAFORSEO_LOGIN` + `DATAFORSEO_PASSWORD` (competitor / top-10 research) |
+| Claude     | `ANTHROPIC_API_KEY`                                                       |
 
-Until provided, ingestion adapters run against recorded fixtures and the suggestion engine uses a
-deterministic mock, so the full pipeline is exercisable end-to-end offline.
+Until provided, ingestion + SERP research run against fixtures and the suggestion engine uses a
+deterministic mock, so the full pipeline (detect → optimize → stage to Webflow) is exercisable
+end-to-end offline. Webflow write-backs are always **staged, never published**.
