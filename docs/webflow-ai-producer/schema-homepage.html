@@ -1,0 +1,72 @@
+<!--
+  Paste into: Webflow > Pages > Home > Page settings > Custom code > Inside <head> tag.
+  Keep the existing FAQPage script. This adds the Organization and WebSite nodes that
+  producer.opus.pro already points to (@id https://www.opus.pro/#organization), and tells
+  Google and AI assistants that AI Producer is an OpusClip product.
+-->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://www.opus.pro/#organization",
+      "name": "OpusClip",
+      "alternateName": ["Opus Clip", "Opus"],
+      "url": "https://www.opus.pro",
+      "logo": "https://cdn.prod.website-files.com/6388604483b03a9ecb34d695/6435197bfb1d6e486e04c37b_webclip.png",
+      "sameAs": [
+        "https://www.linkedin.com/company/opusclip",
+        "https://x.com/opusclip",
+        "https://www.youtube.com/@opusclip",
+        "https://www.tiktok.com/@opusclip",
+        "https://www.instagram.com/opusclip/"
+      ],
+      "owns": [
+        { "@id": "https://www.opus.pro/#clipping-app" },
+        { "@id": "https://producer.opus.pro/#app" },
+        { "@id": "https://www.opus.pro/agent#app" }
+      ]
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://www.opus.pro/#website",
+      "name": "OpusClip",
+      "url": "https://www.opus.pro",
+      "publisher": { "@id": "https://www.opus.pro/#organization" }
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://www.opus.pro/#clipping-app",
+      "name": "OpusClip",
+      "url": "https://clip.opus.pro",
+      "applicationCategory": "MultimediaApplication",
+      "operatingSystem": "Web, iOS, Android",
+      "description": "AI video clipping tool that turns long videos into short clips and publishes them to social platforms.",
+      "publisher": { "@id": "https://www.opus.pro/#organization" }
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://producer.opus.pro/#app",
+      "name": "AI Producer",
+      "alternateName": "OpusClip AI Producer",
+      "url": "https://producer.opus.pro",
+      "applicationCategory": "MultimediaApplication",
+      "operatingSystem": "Web, macOS, Windows",
+      "description": "AI video editing agent that turns raw talking-head footage into a finished video with captions, B-roll, motion graphics, and music.",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD", "description": "Free to start; edits use OpusClip credits." },
+      "publisher": { "@id": "https://www.opus.pro/#organization" }
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://www.opus.pro/agent#app",
+      "name": "Agent Opus",
+      "url": "https://www.opus.pro/agent",
+      "applicationCategory": "MultimediaApplication",
+      "operatingSystem": "Web",
+      "description": "AI video agent that generates finished videos from a prompt, script, audio file, or URL.",
+      "publisher": { "@id": "https://www.opus.pro/#organization" }
+    }
+  ]
+}
+</script>
